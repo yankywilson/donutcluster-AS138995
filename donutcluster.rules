@@ -1,0 +1,72 @@
+# DonutCluster Suricata Rules
+# 
+# Hash-independent. Port-rotation-resistant.
+# Key on protocol magic bytes, not IP or port.
+# All rules verified against PCAP 260512-czhztshw6j-behavioral1.pcapng.
+#
+# TLP:CLEAR — yankywilson/donutcluster-AS138995
+
+# Rule 1: TCP/8853 payload channel — HXh client handshake
+# Matches the 13-byte loader handshake on any port.
+# Client sends HXh magic + length field before server streams the PE.
+alert tcp $HOME_NET any -> $EXTERNAL_NET any (
+    msg:"DONUTCLUSTER Payload Channel HXh Handshake";
+    flow:established,to_server;
+    dsize:13;
+    content:"|48 58 68 00 00 00 00 00 00 00|";
+    offset:0; depth:10;
+    classtype:trojan-activity;
+    reference:url,github.com/yankywilson/donutcluster-AS138995;
+    sid:9000001; rev:2;
+)
+
+# Rule 2: TCP/8853 payload channel — server response framing
+# Matches the 8-byte status+length prefix the server sends before the PE.
+# The length 0x0cb000 (831,488 bytes) is constant for this payload variant.
+alert tcp $EXTERNAL_NET any -> $HOME_NET any (
+    msg:"DONUTCLUSTER Payload Channel Server Response Framing";
+    flow:established,to_client;
+    content:"|00 00 00 00 00 0c b0 00|";
+    offset:0; depth:8;
+    classtype:trojan-activity;
+    reference:url,github.com/yankywilson/donutcluster-AS138995;
+    sid:9000002; rev:2;
+)
+
+# Rule 3: TCP/7070 stego beacon — primary magic header
+# Matches the primary 87 10 80 aa framing magic followed by the
+# tesd_key^123 sub-header on any port.
+alert tcp $HOME_NET any -> $EXTERNAL_NET any (
+    msg:"DONUTCLUSTER Stego Beacon Primary Magic 87108 0AA";
+    flow:established,to_server;
+    content:"|87 10 80 aa|"; depth:4;
+    content:"|74 65 73 64 5f 6b 65 79 5e 31 32 33|"; distance:0; within:12;
+    classtype:trojan-activity;
+    reference:url,github.com/yankywilson/donutcluster-AS138995;
+    sid:9000003; rev:2;
+)
+
+# Rule 4: TCP/7070 stego beacon — variant magic header
+# Matches the variant 7e 02 80 aa framing magic followed by the
+# fesd_key^123 sub-header. Both magics appear in the same TCP session.
+alert tcp $HOME_NET any -> $EXTERNAL_NET any (
+    msg:"DONUTCLUSTER Stego Beacon Variant Magic 7E0280AA";
+    flow:established,to_server;
+    content:"|7e 02 80 aa|"; depth:4;
+    content:"|66 65 73 64 5f 6b 65 79 5e 31 32 33|"; distance:0; within:12;
+    classtype:trojan-activity;
+    reference:url,github.com/yankywilson/donutcluster-AS138995;
+    sid:9000004; rev:2;
+)
+
+# Rule 5: Combined rule — catches either beacon magic variant on same stream
+# Preferred rule for network edge deployment. Uses PCRE to match both
+# magic variants OR'd together, anchored to the TCP payload start.
+alert tcp $HOME_NET any -> $EXTERNAL_NET any (
+    msg:"DONUTCLUSTER Stego Beacon Either Magic Variant";
+    flow:established,to_server;
+    pcre:"/^(\x87\x10\x80\xaa|\x7e\x02\x80\xaa)[\x66\x74]esd_key\x5e123/";
+    classtype:trojan-activity;
+    reference:url,github.com/yankywilson/donutcluster-AS138995;
+    sid:9000005; rev:2;
+)
